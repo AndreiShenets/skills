@@ -98,8 +98,8 @@ function Invoke-CustomBuildPreflight {
             # Electron's lazy first import can race when test workers install it concurrently.
             Invoke-PreflightCommand 'Preflight Electron runtime' @('run', '--filter', './apps/desktop', 'ensure:electron')
             $TestPrefix = @('test', 'run')
-            # Bound concurrent Git and settings-fixture I/O on Windows without retrying failures.
-            if ($IsWindows) { $TestPrefix += @('--maxWorkers', '4') }
+            # Limit concurrent Git subprocesses and file replacement in Windows fixtures.
+            if ($IsWindows) { $TestPrefix += @('--maxWorkers', '2') }
             foreach ($Batch in (Split-BuildFileArguments -Prefix $TestPrefix -Files $Tests)) {
                 Invoke-PreflightCommand 'Preflight focused tests' $Batch.Arguments
             }
