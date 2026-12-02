@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 PowerShell 7; Windows x64; Linux Docker daemon. Resolve `$Skill` from the loaded skill's base directory and `$Repo` from the target T3 Code checkout.
 
-Make changes to this skill or its scripts under `skills/t3-code-custom-build/` in the [skills repository](https://github.com/AndreiShenets/skills) and open or update a pull request there. Run the workflow from the installed copy and update it from merged changes. If a run depends on a pending change, pause until the PR is merged and the installed copy is updated.
+During a run, you may edit the installed skill or its scripts under `$Skill` and use the changes immediately. If you change the skill or its scripts during the run, open or update a pull request in the [skills repository](https://github.com/AndreiShenets/skills) with the corresponding changes under `skills/t3-code-custom-build/` before handing back the run.
 
 **First: check upstream overlap, before Sync/Merge/Build.**
 1. Fetch current `pingdotgg/t3code:main`, upstream release tags, and remote `customizations/*` without merging or pushing. Establish each customization's original user need from its source issue/PR and history, then search merged upstream PRs and published releases (including nightlies) for equivalent behavior. Include the user's merged contributions and follow-up fixes, not just similarly named PRs. Consider issues only as pointers to merged, released implementations; exclude open PRs and closed-unmerged PRs from the overlap check and report.
