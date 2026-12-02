@@ -25,7 +25,7 @@ function Assert-TestWorkers {
     param([string[]]$Arguments)
     $Index = [array]::IndexOf($Arguments, '--maxWorkers')
     if ($IsWindows) {
-        if ($Index -ne 2 -or $Arguments[$Index + 1] -cne '4') { throw 'Windows tests need four workers in every batch' }
+        if ($Index -ne 2 -or $Arguments[$Index + 1] -cne '2') { throw 'Windows tests need two workers in every batch' }
     } elseif ($Index -ne -1) { throw 'Non-Windows test concurrency changed' }
     if ($Arguments -contains '--retry') { throw 'Focused checks must not retry failures' }
 }
