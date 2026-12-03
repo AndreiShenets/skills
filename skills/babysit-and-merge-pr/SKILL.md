@@ -12,7 +12,7 @@ Load and follow `babysit-pr` for watching, review/CI handling, rebasing, and pre
 1. **Watch each target PR** via `babysit-pr`. In T3 Code, pass `until: "merged"` to `watch_pull_request`; register watches for all pending PRs before ending a turn.
 2. **Merge each ready PR** (in user-specified order, base-before-child for stacked PRs, or as each passes `babysit-pr`'s merge gate):
    - Run `babysit-pr`'s pre-merge freshness check right before each merge (earlier merges advance the base branch and can make remaining PRs `BEHIND` or `DIRTY`).
-   - Squash-merge without `--delete-branch` so cleanup stays guarded: use `pull_request_merge` (squash) if available, otherwise `gh pr merge <pr> --squash --match-head-commit <sha>`.
+   - Squash-merge without auto-deleting branches so cleanup stays guarded, matching the verified head SHA where supported: use `pull_request_merge` (squash) if available, otherwise the PR host's CLI/API (e.g., for GitHub: `gh pr merge <pr> --squash --match-head-commit <sha>`).
    - Confirm the PR state is `MERGED` before deleting branches. If queued in a merge queue, keep watching until merged.
    - On merge rejection: if the base moved, rebase and re-wait via `babysit-pr`; if squash-merge is disabled or approvals/permissions block it, stop on that PR without falling back to another merge method, unwatch it, and report the blocker.
 3. **Delete remote and local branches** after confirming `MERGED` (skip if another open PR targets the branch as its base):
