@@ -17,7 +17,7 @@ Use for final reports and blocked handoffs only (skip for mid-task updates, quic
 
 - **Scope:** For routine questions, ask only what blocks the task and resume once answered.
 - **Channel:** Chat text by default. Use a UI question tool only when the harness requires it, or for picking among options already explained in chat.
-- **Format:** Word so "yes" accepts your recommendation; ask only questions with settled prerequisites. `👉❓` replaces `❓` when blocking; omit `➡️` and yes-wording when no grounded recommendation exists:
+- **Format:** Place questions at the **end** of the reply. Word so "yes" accepts your recommendation; ask only questions with settled prerequisites. `👉❓` replaces `❓` when blocking; omit `➡️` and yes-wording when no grounded recommendation exists:
 
 ```
 ❓ **Q1** - **<title>**: <question body and choices if relevant>
@@ -25,11 +25,11 @@ Use for final reports and blocked handoffs only (skip for mid-task updates, quic
 ➡️ <recommended answer>
 ```
 
-- **Open-ended design:** Load `grilling` for explicit grill requests or genuinely open-ended discussions. Override its subagent rule: look up facts yourself first; use a subagent only for broad exploration when allowed (never for quick lookups or when already a subagent).
+- **Open-ended design:** Load `grilling` for explicit grill requests or genuinely open-ended discussions. Keep the no-recommendation exception above and override its subagent rule: look up facts yourself first; use a subagent only for broad exploration when allowed (never for quick lookups or when already a subagent).
 
 ## Decision ledger
 
-For `grilling`, multi-round discussions, or decisions feeding an artifact (ADR, spec, ticket, PR); skip for routine confirmations.
+For `grilling`, multi-round discussions, or decisions recorded in an artifact (ADR, spec, ticket, PR rationale); skip for routine confirmations.
 
 - Path: `<temp-dir>/<ticket-or-topic>-ledger.md` (harness preferred temp dir or OS temp). Update after each round with each numbered question and the user's quoted answer; continue Q-numbering across rounds.
 - Only answers to numbered questions enter the ledger; remarks, summaries, announced intentions, and silence do not. Raise every point worth deciding as a numbered question.
@@ -38,4 +38,4 @@ For `grilling`, multi-round discussions, or decisions feeding an artifact (ADR, 
 ## Visuals
 
 - Text/ASCII diagrams or diffs for code flows, layouts, algorithms, and call trees; Mermaid for complex flows.
-- Harness chart/preview tools for data charts or requested visual pages.
+- Harness chart/preview tools (when available; else text/Mermaid) for data charts or requested visual pages.
