@@ -348,9 +348,9 @@ Example for a resource:
 }
 ```
 
-`X-Total-Count` header SHOULD be used to indicate total count of elements available for querying.
+`Total-Count` header SHOULD be used to indicate total count of elements available for querying.
 
-`X-Total-Count` SHOULD be included ONLY if it is easy, possible and convenient to calculate it and there is no significant performance hit from calculating it. Significant performance hit MAY be defined as calculating `total count` taking more than 10% of the response time.
+`Total-Count` SHOULD be included ONLY if it is easy, possible and convenient to calculate it and there is no significant performance hit from calculating it. Significant performance hit MAY be defined as calculating `total count` taking more than 10% of the response time.
 
 `Continuation-Token` header SHOULD be used to provide continuation token.
 
