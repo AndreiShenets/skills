@@ -7,6 +7,7 @@ export CI=true DEBIAN_FRONTEND=noninteractive
 export VP_HOME="/cache/tools/vite-plus-$VITE_PLUS_VERSION" VP_VERSION="$VITE_PLUS_VERSION" VP_NODE_VERSION="$SEA_NODE_VERSION"
 export PATH="/cache/tools/node-$SEA_NODE_VERSION/bin:$VP_HOME/bin:$PATH"
 export CARGO_HOME=/cache/cargo
+export npm_config_store_dir=/cache/pnpm-store
 
 # System tools are installed once in the prepared image, never on the host/WSL distro.
 mkdir -p /cache/downloads

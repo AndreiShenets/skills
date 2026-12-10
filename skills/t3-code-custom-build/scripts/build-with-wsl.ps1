@@ -108,8 +108,56 @@ if (!$Rebuild -and (Test-BuildCheckpoint -Scratch $Scratch -Name installer -Key 
     return
 }
 Clear-BuildCheckpoint -Scratch $Scratch -Name installer
+$CacheDir = Get-BuildCacheDirectory -Worktree $Worktree
+$ReuseResourceMonitor = $false
+$ResourceMonitorManifest = Join-Path $Worktree 'native/resource-monitor/Cargo.toml'
+$DesktopArtifactScript = Join-Path $Worktree 'scripts/build-desktop-artifact.ts'
 Push-Location $Worktree
+$PreviousStoreDir = [Environment]::GetEnvironmentVariable('npm_config_store_dir', 'Process')
+$PreviousReuseResourceMonitor = [Environment]::GetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', 'Process')
 try {
+    if ($IsWindows -and (Test-Path -LiteralPath $ResourceMonitorManifest -PathType Leaf) -and
+        (Test-Path -LiteralPath $DesktopArtifactScript -PathType Leaf) -and
+        (Get-Content -LiteralPath $DesktopArtifactScript -Raw) -match 'T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR') {
+        Invoke-BuildStep -Label 'Windows resource monitor (shared Cargo cache)' -Action {
+            $RustTarget = 'x86_64-pc-windows-msvc'
+            $CompilerInfo = ((rustc -vV) -join "`n") + "`n$RustTarget"
+            $CompilerHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($CompilerInfo))).ToLowerInvariant()
+            $TargetRoot = Join-Path $CacheDir "cargo-target/$CompilerHash/$RustTarget"
+            New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
+            $TargetLock = $null
+            try {
+                $TargetLock = [IO.File]::Open((Join-Path $TargetRoot 'build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+            } catch {
+                throw "Windows Cargo cache is locked by another build: $TargetRoot"
+            }
+            $PreviousCargoTargetDir = [Environment]::GetEnvironmentVariable('CARGO_TARGET_DIR', 'Process')
+            $CargoTargetDir = if ($Rebuild) { Join-Path $TargetRoot ('rebuild-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) } else { Join-Path $TargetRoot 'release-build' }
+            try {
+                $env:CARGO_TARGET_DIR = $CargoTargetDir
+                $PackageId = (cargo pkgid --locked --manifest-path $ResourceMonitorManifest).Trim()
+                if (!$Rebuild -and (Test-Path -LiteralPath $CargoTargetDir)) {
+                    cargo clean --locked --release --manifest-path $ResourceMonitorManifest --target $RustTarget --package $PackageId | Out-Host
+                }
+                cargo build --locked --release --manifest-path $ResourceMonitorManifest --target $RustTarget | Out-Host
+                $BuiltBinary = Join-Path $CargoTargetDir "$RustTarget/release/t3-resource-monitor.exe"
+                if (!(Test-Path -LiteralPath $BuiltBinary -PathType Leaf)) { throw "Built Windows resource monitor missing: $BuiltBinary" }
+                $ExpectedDir = Join-Path $Worktree "native/resource-monitor/target/$RustTarget/release"
+                New-Item -ItemType Directory -Force -Path $ExpectedDir | Out-Null
+                Copy-Item -LiteralPath $BuiltBinary -Destination (Join-Path $ExpectedDir 't3-resource-monitor.exe') -Force
+            } finally {
+                if ($null -eq $PreviousCargoTargetDir) { [Environment]::SetEnvironmentVariable('CARGO_TARGET_DIR', [NullString]::Value, 'Process') }
+                else { [Environment]::SetEnvironmentVariable('CARGO_TARGET_DIR', $PreviousCargoTargetDir, 'Process') }
+                if ($Rebuild -and (Test-Path -LiteralPath $CargoTargetDir)) {
+                    Remove-Item -LiteralPath $CargoTargetDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                if ($TargetLock) { $TargetLock.Dispose() }
+            }
+        }
+        $ReuseResourceMonitor = $true
+    }
+    $env:npm_config_store_dir = Join-Path $CacheDir 'pnpm-store'
+    if ($ReuseResourceMonitor) { $env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = '1' }
     Invoke-WithT3ConnectPublicConfig -Config $PublicConfig -Action {
         Invoke-BuildStep -Label 'Windows NSIS packaging and payload validation' -Action {
             Invoke-WorktreeVp -Worktree $Worktree -Arguments @('run', 'dist:desktop:win:x64', '--skip-build', '--build-version', $Version, '--wsl-runtime', $Archive, '--output-dir', $OutputDir) 2>&1 |
@@ -117,7 +165,13 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
         }
     }
-} finally { Pop-Location }
+} finally {
+    if ($null -eq $PreviousStoreDir) { [Environment]::SetEnvironmentVariable('npm_config_store_dir', [NullString]::Value, 'Process') }
+    else { [Environment]::SetEnvironmentVariable('npm_config_store_dir', $PreviousStoreDir, 'Process') }
+    if ($null -eq $PreviousReuseResourceMonitor) { [Environment]::SetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', [NullString]::Value, 'Process') }
+    else { [Environment]::SetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', $PreviousReuseResourceMonitor, 'Process') }
+    Pop-Location
+}
 if (!(Test-Path (Join-Path $OutputDir "T3-Code-$Version-x64.exe"))) { throw 'Installer missing' }
 if ((git -C $Worktree rev-parse HEAD).Trim() -ne $BuildSha) { throw 'Source changed during packaging' }
 Assert-Clean $Worktree

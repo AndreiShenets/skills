@@ -46,7 +46,7 @@ function node {
 }
 
 try {
-    New-Item -ItemType Directory -Path "$Work/apps/web/src", "$Work/apps/desktop", "$Work/apps/untouched", "$Work/apps/deleted/src", "$Work/scripts" -Force | Out-Null
+    New-Item -ItemType Directory -Path "$Work/apps/web/src", "$Work/apps/desktop", "$Work/apps/untouched", "$Work/apps/deleted/src", "$Work/apps/mobile/src", "$Work/apps/mobile-nitro/src", "$Work/scripts" -Force | Out-Null
     New-Item -ItemType Directory -Path "$Work/node_modules/vite-plus/bin" -Force | Out-Null
     Set-Content "$Work/node_modules/vite-plus/package.json" '{"bin":{"vp":"bin/vp"}}'
     Set-Content "$Work/node_modules/vite-plus/bin/vp" 'fixture CLI'
@@ -61,6 +61,8 @@ try {
     Set-Content "$Work/apps/desktop/package.json" '{"name":"desktop","scripts":{"ensure:electron":"node scripts/ensure-electron-runtime.mjs"}}'
     Set-Content "$Work/apps/untouched/package.json" '{"name":"untouched","scripts":{"typecheck":"tsc-rs --noEmit"}}'
     Set-Content "$Work/apps/deleted/package.json" '{"name":"deleted","scripts":{"typecheck":"tsc-rs --noEmit"}}'
+    Set-Content "$Work/apps/mobile/package.json" '{"name":"mobile","scripts":{"typecheck":"tsc-rs --noEmit"}}'
+    Set-Content "$Work/apps/mobile-nitro/package.json" '{"name":"mobile-nitro","scripts":{"typecheck":"tsc-rs --noEmit"}}'
     Set-Content "$Work/apps/deleted/src/removed.ts" 'deleted source'
     Set-Content "$Work/apps/web/src/deleted.test.ts" 'old test'
     Set-Content "$Work/apps/web/src/existing.test.ts" 'existing test'
@@ -78,6 +80,9 @@ try {
     Set-Content "$Work/apps/web/src/existing.ts" 'source with existing sibling test'
     Set-Content "$Work/apps/web/src/authorized.browser.test.tsx" 'browser test'
     Set-Content "$Work/apps/web/src/provider.live.test.ts" 'live test'
+    Set-Content "$Work/apps/mobile/src/screen.ts" 'mobile source'
+    Set-Content "$Work/apps/mobile/src/screen.test.ts" 'mobile test'
+    Set-Content "$Work/apps/mobile-nitro/src/app.ts" 'mobile nitro source'
     Set-Content "$Work/scripts/build.ts" 'script'
     Remove-Item -LiteralPath "$Work/apps/web/src/deleted.test.ts"
     Remove-Item -LiteralPath "$Work/apps/deleted/src/removed.ts"
@@ -88,21 +93,21 @@ try {
     $Location = (Get-Location).Path
     Invoke-CustomBuildPreflight -Worktree $Work -BaseRef $Base -LogPath $Log
     Assert-CallerState -Location $Location
-    if ($Mock.Calls.Count -ne 7) { throw 'Expected formatting, lint, package/scripts typechecks, Electron initialization, and focused tests' }
+    if ($Mock.Calls.Count -ne 5) { throw "Expected formatting, lint, batched package/scripts typecheck, Electron initialization, and focused tests; got $($Mock.Calls.Count)" }
     if ($Mock.Calls[0][0] -ne 'fmt' -or $Mock.Calls[1][0] -ne 'lint' -or $Mock.Calls[-1][0] -ne 'test') { throw 'Wrong validation order' }
     if (($Mock.Calls[-2] -join ' ') -cne 'run --filter ./apps/desktop ensure:electron') { throw 'Initialize the checkout Electron runtime before focused tests' }
     if ((Get-Content $Log -Raw) -notmatch 'PASS: Preflight Electron runtime') { throw 'Missing Electron initialization report' }
     $Typecheck = @($Mock.Calls | Where-Object { $_[0] -eq 'run' -and $_[-1] -eq 'typecheck' })
-    if ($Typecheck.Count -ne 3 -or $Typecheck[0][2] -ne './apps/deleted' -or $Typecheck[1][2] -ne './apps/web') {
-        throw 'Typechecks must cover affected packages, including deletions, without checking unrelated packages'
+    if ($Typecheck.Count -ne 1 -or ($Typecheck[0] -join ' ') -cne 'run --concurrency-limit 4 --filter ./apps/deleted --filter ./apps/web --filter ./scripts typecheck') {
+        throw "Typechecks must batch affected Windows packages/scripts concurrently and skip mobile/unrelated packages; got: $($Typecheck[0] -join ' ')"
     }
-    if (($Typecheck[2] -join ' ') -cne 'run --filter ./scripts typecheck' -or @($Mock.Calls | Where-Object { $_ -contains 'tsc-rs' }).Count) {
+    if (@($Mock.Calls | Where-Object { $_ -contains 'tsc-rs' }).Count) {
         throw 'Scripts must use their package typecheck, not a hard-coded compiler executable'
     }
     $Test = $Mock.Calls[-1]
     Assert-TestWorkers -Arguments $Test
     if ($Test -notcontains 'apps/web/src/new file.test.ts' -or $Test -notcontains 'apps/web/src/existing.test.ts') { throw 'Missing changed/sibling test' }
-    if (@($Test | Where-Object { $_ -match 'browser|live|deleted|unchanged' }).Count) { throw 'Unsafe or unrelated test selected' }
+    if (@($Test | Where-Object { $_ -match 'browser|live|deleted|unchanged|mobile' }).Count) { throw 'Unsafe, mobile, or unrelated test selected' }
     if ((Get-Content $Log -Raw) -notmatch 'Manual verification not run.*authorized.browser.test.tsx') { throw 'Missing manual-test report' }
     foreach ($Sibling in @('existing.browser.test.tsx', 'existing.live.spec.ts')) {
         if ((Get-Content $Log -Raw) -notmatch "Manual verification not run.*$([regex]::Escape($Sibling))") {

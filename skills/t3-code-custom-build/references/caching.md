@@ -37,7 +37,8 @@ Save again from the final run findings after `Notes` if merging changed customiz
 - A fully verified final-artifact retry skips dependency installation. Any work requiring dependencies still runs the frozen install against the shared store; a lockfile alone does not prove an installed tree is intact.
 - Linux prerequisites are installed once in a versioned prepared Docker image. Builds and checkpoint keys use its immutable image ID. Changed helpers/tooling cannot resume an incompatible container.
 - Docker's `t3-as-custom-linux-cache` volume remains daemon-local and shared. Rust target outputs are additionally namespaced by the resolved main-repo cache root and toolchain, with locking through build/copy. Cargo still checks freshness with `--locked`; this is a compilation cache, not blind executable reuse.
-- `Build -Rebuild` bypasses checkpoints and forces fresh Rust target outputs for that run. Run-specific sources, containers and `/build` volumes remain isolated. Publication cleanup preserves shared caches and the prepared image.
+- On Windows, `native/resource-monitor` reuses a locked shared Cargo target cache under `<cache>/cargo-target/` (cleaning only `t3-resource-monitor` each run and passing `T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=1` to packaging). Staged packaging installs in both Windows and Linux reuse the shared pnpm store via `npm_config_store_dir`.
+- `Build -Rebuild` bypasses checkpoints and forces fresh Rust target outputs for that run. Run-specific sources, containers and `/build` volumes remain isolated. Publication cleanup removes the run's container, `/build` volume, worktrees, build artifacts and scratch directory while preserving `release/as-custom/cache/`, `t3-as-custom-linux-cache` and prepared images.
 
 Artifact checkpoints remain per run; new runs share research, downloads and Rust compilation caches, not another run's installer or approvals.
 
