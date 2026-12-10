@@ -44,7 +44,7 @@ For `grilling`, multi-round discussions, or decisions recorded in an artifact (A
 
 When the user says `wut`, `wut?`, or signals the last message didn't land:
 
-1. Start with a 1-sentence plain-English takeaway (what it means / why it matters).
-2. Walk through the confusing part in short numbered steps using a real example from the current code, data, or ticket (before → after or input → output).
-3. Apply `## Visuals` (ASCII flow/diff/call tree, or Mermaid for branching flows) whenever structure or sequence clarifies it.
-4. Use plain English and project `GLOSSARY.md` terms if present; define any unavoidable technical term inline.
+1. Lead with a 1-sentence takeaway.
+2. Walk through it step-by-step using a real example from the current code, data, or ticket (before → after or input → output).
+3. Apply `## Visuals` if applicable.
+4. Write in ASD-STE100 Simplified Technical English using `GLOSSARY.md` terms if present; define unavoidable jargon inline.
