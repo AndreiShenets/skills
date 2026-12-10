@@ -44,9 +44,9 @@ Work items and builds belong to a project, not a repository; `issue` and `build`
 | `pr checks` | Read posted statuses and policy evaluations, not run pipelines |
 | `api <path>` | One collection-relative, same-origin GET; no generic writes or automatic paging |
 
-## Issue-tracker integration
+## Work items
 
-For tracker-based engineering skills (`to-spec`, `to-tickets`, `triage`, `wayfinder`), adapt the bundled [Azure DevOps tracker template](assets/issue-tracker-azure-devops.md) into the target repository's `docs/agents/issue-tracker.md`. Existing global skills stay unchanged. This is a `gh issue`-shaped interface, not a drop-in `gh` replacement; discover supported flags through help.
+This is a `gh issue`-shaped interface, not a drop-in `gh` replacement; discover supported flags through help.
 
 Labels map to tags; work-item type is explicit. `state` is the native workflow name; `status` is `open`/`closed` by category (Resolved stays open; Completed/Removed are closed). `blockedBy` contains predecessor IDs: read their statuses before deciding whether a ticket is unblocked.
 
