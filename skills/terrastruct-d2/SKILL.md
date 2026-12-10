@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Terrastruct D2
 
-Use `d2 mcp` for syntax, shapes, themes, formatting, validation, and visual review. This skill adds only repository rules, layout selection, and D2 features omitted from the MCP `guide`.
+Use `d2 mcp` for syntax, shapes, themes, formatting, validation, and visual review. When `d2 mcp` is unavailable or doesn't cover a D2 usage detail (syntax, layouts, composition, imports, exports, CLI flags, or installation), consult the official D2 docs at https://d2lang.com/tour/intro/. This skill adds only repository rules, layout selection, and D2 features omitted from the MCP `guide`.
 
 ## Rules
 
