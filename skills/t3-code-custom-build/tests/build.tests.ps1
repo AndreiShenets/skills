@@ -6,9 +6,12 @@ $Work = Join-Path $Root 'work'
 $Out = Join-Path $Root 'out'
 $Scratch = Join-Path $Root 'scratch'
 New-Item -ItemType Directory -Path $Work, $Out, $Scratch, "$Work/apps/server/dist/client", "$Work/scripts" | Out-Null
-$Mock = @{ DockerRuns = 0; DockerStarts = 0; PackagingRuns = 0; FrontendRuns = 0; FailFrontend = $false; FailPackaging = $false; FailPreflight = $false; Preflights = 0; State = 'missing'; BuildSha = ''; CacheMounts = @(); SourceMounts = @(); StorePaths = @(); ImageId = ('sha256:' + ('a' * 64)); LinuxEnv = @() }
+$Mock = @{ DockerRuns = 0; DockerStarts = 0; PackagingRuns = 0; FrontendRuns = 0; FailFrontend = $false; FailPackaging = $false; FailPreflight = $false; Preflights = 0; State = 'missing'; BuildSha = ''; CacheMounts = @(); SourceMounts = @(); StorePaths = @(); PackagingStoreDirs = @(); CargoTargetDirs = @(); PackagingReuseFlags = @(); ImageId = ('sha256:' + ('a' * 64)); LinuxEnv = @() }
 $PreviousAppVersion = [Environment]::GetEnvironmentVariable('APP_VERSION', 'Process')
 $PreviousDesktopVersion = [Environment]::GetEnvironmentVariable('T3CODE_DESKTOP_VERSION', 'Process')
+$PreviousStoreDir = [Environment]::GetEnvironmentVariable('npm_config_store_dir', 'Process')
+$PreviousReuseMonitor = [Environment]::GetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', 'Process')
+$PreviousCargoTargetDir = [Environment]::GetEnvironmentVariable('CARGO_TARGET_DIR', 'Process')
 $ConnectConfig = [ordered]@{
     T3CODE_CLERK_PUBLISHABLE_KEY = 'pk_test_fixture'
     T3CODE_CLERK_JWT_TEMPLATE = 'fixture-template'
@@ -85,6 +88,33 @@ function docker {
     $global:LASTEXITCODE = 0
 }
 
+function rustc {
+    $global:LASTEXITCODE = 0
+    if ([IO.Path]::GetFullPath((Get-Location).Path) -ne [IO.Path]::GetFullPath($Work)) {
+        throw "rustc ran in wrong working directory: $((Get-Location).Path)"
+    }
+    'rustc 1.99.1 (fixture)'
+}
+
+function cargo {
+    $global:LASTEXITCODE = 0
+    if ([IO.Path]::GetFullPath((Get-Location).Path) -ne [IO.Path]::GetFullPath($Work)) {
+        throw "cargo ran in wrong working directory: $((Get-Location).Path)"
+    }
+    if ($args -notcontains '--locked') { throw 'Windows Cargo build must use --locked' }
+    switch ($args[0]) {
+        'pkgid' { 'path+file:///fixture/native/resource-monitor#t3-resource-monitor@0.1.0' }
+        'clean' { }
+        'build' {
+            $Mock.CargoTargetDirs += $env:CARGO_TARGET_DIR
+            $OutDir = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release'
+            New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+            Set-Content (Join-Path $OutDir 't3-resource-monitor.exe') 'mock resource monitor'
+        }
+        default { throw "Unexpected cargo command: $($args -join ' ')" }
+    }
+}
+
 function Invoke-TestVp {
     if ($args[0] -eq 'fmt') {
         $Mock.Preflights++
@@ -115,6 +145,8 @@ function Invoke-TestVp {
     }
     if ($args[0] -ne 'run' -or $args[1] -ne 'dist:desktop:win:x64') { throw "Wrong packaging command: $($args | ConvertTo-Json -Compress)" }
     Assert-ConnectEnvironment
+    $Mock.PackagingStoreDirs += [Environment]::GetEnvironmentVariable('npm_config_store_dir', 'Process')
+    $Mock.PackagingReuseFlags += [Environment]::GetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', 'Process')
     if ($Mock.FailPackaging) { throw 'simulated packaging failure' }
     if ($args -notcontains '--skip-build' -or $args -notcontains '--wsl-runtime') { throw 'Missing WSL packaging argument' }
     $VersionIndex = [array]::IndexOf($args, '--build-version')
@@ -280,10 +312,44 @@ const packExecutableTargets = [{ nodeVersion: cliNodeVersion }];
     foreach ($Key in $ConnectConfig.Keys) {
         if ([Environment]::GetEnvironmentVariable($Key, 'Process') -cne $PreviousConnect[$Key]) { throw "Build leaked Connect configuration: $Key" }
     }
-    Write-Host 'PASS: Connect config in Windows/WSL; config guard before installation; mismatched-container rejection; environment restoration; isolated sources; reusable caches; build/resume guards'
+    if (@($Mock.PackagingStoreDirs | Where-Object { [IO.Path]::GetFullPath($_) -ne $ExpectedStore }).Count) {
+        throw 'Windows packaging did not receive the shared pnpm store via npm_config_store_dir'
+    }
+    if ([Environment]::GetEnvironmentVariable('npm_config_store_dir', 'Process') -cne $PreviousStoreDir) {
+        throw 'Build leaked npm_config_store_dir'
+    }
+    if ($IsWindows) {
+        New-Item -ItemType Directory -Force -Path "$Work/native/resource-monitor" | Out-Null
+        Set-Content "$Work/native/resource-monitor/Cargo.toml" '[package]'
+        Set-Content "$Work/scripts/build-desktop-artifact.ts" 'const x = "T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR";'
+        Add-Content "$Work/.gitignore" "`nnative/**/target/"
+        git -C $Work add .
+        git -C $Work commit -m 'add resource monitor fixture' | Out-Null
+        $Mock.BuildSha = (git -C $Work rev-parse HEAD).Trim()
+        $Mock.State = 'missing'
+        $Mock.CargoTargetDirs = @()
+        $Mock.PackagingReuseFlags = @()
+        & $Helper -Worktree $Work -Scratch $Scratch -RunId 2026_10_17_17_00 -Version 0.1.1 -OutputDir $Out
+        if ($Mock.CargoTargetDirs.Count -ne 1 -or !$Mock.CargoTargetDirs[0].StartsWith([IO.Path]::GetFullPath((Join-Path $Work 'release/as-custom/cache/cargo-target')))) {
+            throw 'Windows resource monitor did not use the shared Cargo target cache'
+        }
+        if ($Mock.PackagingReuseFlags[-1] -cne '1') { throw 'Windows packaging did not receive T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=1' }
+        & $Helper -Worktree $Work -Scratch $Scratch -RunId 2026_10_17_17_00 -Version 0.1.1 -OutputDir $Out -Rebuild
+        if ($Mock.CargoTargetDirs.Count -ne 2 -or $Mock.CargoTargetDirs[1] -ceq $Mock.CargoTargetDirs[0] -or (Test-Path -LiteralPath $Mock.CargoTargetDirs[1])) {
+            throw 'Windows resource monitor -Rebuild did not use and clean an isolated target directory'
+        }
+        if ([Environment]::GetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', 'Process') -cne $PreviousReuseMonitor -or
+            [Environment]::GetEnvironmentVariable('CARGO_TARGET_DIR', 'Process') -cne $PreviousCargoTargetDir) {
+            throw 'Build leaked Windows Cargo cache environment variables'
+        }
+    }
+    Write-Host 'PASS: Connect config in Windows/WSL; config guard before installation; mismatched-container rejection; environment restoration; isolated sources; reusable caches; Windows Cargo cache; build/resume guards'
 } finally {
     [Environment]::SetEnvironmentVariable('APP_VERSION', $PreviousAppVersion, 'Process')
     [Environment]::SetEnvironmentVariable('T3CODE_DESKTOP_VERSION', $PreviousDesktopVersion, 'Process')
+    [Environment]::SetEnvironmentVariable('npm_config_store_dir', $PreviousStoreDir, 'Process')
+    [Environment]::SetEnvironmentVariable('T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR', $PreviousReuseMonitor, 'Process')
+    [Environment]::SetEnvironmentVariable('CARGO_TARGET_DIR', $PreviousCargoTargetDir, 'Process')
     foreach ($Key in $PreviousConnect.Keys) {
         if ($null -eq $PreviousConnect[$Key]) { Remove-Item -LiteralPath "Env:$Key" -ErrorAction SilentlyContinue }
         else { [Environment]::SetEnvironmentVariable($Key, $PreviousConnect[$Key], 'Process') }

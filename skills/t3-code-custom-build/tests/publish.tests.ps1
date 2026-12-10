@@ -3,10 +3,14 @@ param([switch]$LegacyBrand)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $Root = Join-Path ([IO.Path]::GetTempPath()) ("t3-skill-publish-test-" + [guid]::NewGuid().ToString('N'))
-$Work = Join-Path $Root 'work'
-$Out = Join-Path $Root 'out'
-$Scratch = Join-Path $Root 'scratch'
-New-Item -ItemType Directory -Path $Work, $Out, $Scratch | Out-Null
+$Repo = Join-Path $Root 'repo'
+$Data = Join-Path $Repo 'release/as-custom'
+$Cache = Join-Path $Data 'cache'
+$Work = Join-Path $Data '2026_10_17_15_39-fixture1'
+$Out = Join-Path $Data '2026_10_17_15_39'
+$Scratch = Join-Path $Data 'runs/2026_10_17_15_39-fixture1'
+New-Item -ItemType Directory -Path $Repo, $Cache, $Out, $Scratch | Out-Null
+Set-Content (Join-Path $Cache 'sentinel') 'keep-cache'
 $Mock = @{
     Release = $null; Bytes = @{}; Creates = 0; Uploads = 0; Edits = 0; Downloads = 0
     FailDraft = $true; FailUpload = $true; FailDownload = $true; FailEdit = $true
@@ -77,21 +81,23 @@ function gh {
 }
 
 try {
-    git init --initial-branch=main $Work | Out-Null
+    git init --initial-branch=main $Repo | Out-Null
     git init --bare --initial-branch=main (Join-Path $Root 'origin.git') | Out-Null
-    git -C $Work config user.name 'Skill Test'
-    git -C $Work config user.email 'skill-test@example.invalid'
-    git -C $Work config commit.gpgsign false
-    git -C $Work config tag.gpgsign false
-    git -C $Work config core.hooksPath (Join-Path $Root 'empty-hooks')
-    $Desktop = New-Item -ItemType Directory -Path (Join-Path $Work 'apps/desktop')
+    git -C $Repo config user.name 'Skill Test'
+    git -C $Repo config user.email 'skill-test@example.invalid'
+    git -C $Repo config commit.gpgsign false
+    git -C $Repo config tag.gpgsign false
+    git -C $Repo config core.hooksPath (Join-Path $Root 'empty-hooks')
+    Set-Content (Join-Path $Repo '.gitignore') 'release/'
+    $Desktop = New-Item -ItemType Directory -Path (Join-Path $Repo 'apps/desktop')
     $ProductName = if ($LegacyBrand) { 'T3 Code (Beta)' } else { 'AS Code (Beta)' }
     @{ productName = $ProductName } | ConvertTo-Json | Set-Content (Join-Path $Desktop.FullName 'package.json')
-    git -C $Work add .
-    git -C $Work commit -m fixture | Out-Null
-    git -C $Work remote add origin (Join-Path $Root 'origin.git')
-    git -C $Work push -u origin main | Out-Null
-    $Sha = (git -C $Work rev-parse HEAD).Trim()
+    git -C $Repo add .
+    git -C $Repo commit -m fixture | Out-Null
+    git -C $Repo remote add origin (Join-Path $Root 'origin.git')
+    git -C $Repo push -u origin main | Out-Null
+    $Sha = (git -C $Repo rev-parse HEAD).Trim()
+    git -C $Repo worktree add -b custom_builds/2026_10_17_15_39 $Work $Sha | Out-Null
     Set-Content (Join-Path $Out 'T3-Code-0.1.1-x64.exe') 'fake installer'
     $Archive = Join-Path $Out 't3-0.1.1-linux-x64.tar.gz'
     Set-Content $Archive 'fake verified archive'
@@ -99,7 +105,8 @@ try {
     Set-Content $Notes 'fixture notes'
     $Run = Join-Path $Scratch 'run.json'
     $State = @{
-        Built = $true; Work = $Work; Out = $Out; Scratch = $Scratch; BuildSha = $Sha; MainSha = $Sha; PreflightSha = ''
+        Built = $true; Repo = $Repo; Work = $Work; Out = $Out; Scratch = $Scratch; Cache = $Cache
+        BuildSha = $Sha; MainSha = $Sha; PreflightSha = ''
         Version = '0.1.1'; Stamp = '202610171539'; ReleaseUrl = ''
         RunId = '2026_10_17_15_39'; BuildBranch = 'custom_builds/2026_10_17_15_39'
         Timestamp = '2026-10-17T15:39:00.0000000+05:30'; UpstreamSha = $Sha
@@ -153,10 +160,19 @@ try {
     }
     & $Workflow -Stage Publish -Run $Run -NotesFile $Notes
     if (!(Get-Content $Run -Raw | ConvertFrom-Json).CleanupPending) { throw 'Cleanup failure was not recorded after publication' }
-    & $Workflow -Stage Publish -Run $Run
-    if ((Get-Content $Run -Raw | ConvertFrom-Json).CleanupPending -or $Mock.CleanupAttempts -ne 2) { throw 'Completed publication did not retry cleanup' }
+    if (!(Test-Path -LiteralPath $Work) -or !(Test-Path -LiteralPath $Out) -or !(Test-Path -LiteralPath $Scratch)) {
+        throw 'Failed cleanup removed run state before completion'
+    }
+    $PublishedOutput = & $Workflow -Stage Publish -Run $Run 6>&1
+    if ($Mock.CleanupAttempts -ne 2) { throw 'Completed publication did not retry cleanup' }
     if ($Mock.Creates -ne 1 -or $Mock.Uploads -ne 2 -or $Mock.Edits -ne 1) { throw 'Resume duplicated a release mutation' }
-    if ((Get-Content $Run -Raw | ConvertFrom-Json).ReleaseUrl -ne $Mock.Release.url) { throw 'Published state was not recovered' }
+    if (@($PublishedOutput | ForEach-Object { "$_" } | Where-Object { $_ -eq $Mock.Release.url }).Count -ne 1) { throw 'Published URL was not emitted on cleanup completion' }
+    if ((Test-Path -LiteralPath $Work) -or (Test-Path -LiteralPath $Out) -or (Test-Path -LiteralPath $Scratch)) {
+        throw 'Post-publication cleanup did not remove worktree, artifacts, and scratch directory'
+    }
+    if ((Get-Content (Join-Path $Cache 'sentinel') -Raw).Trim() -cne 'keep-cache') {
+        throw 'Post-publication cleanup did not preserve shared cache'
+    }
     $InstallerName = if ($LegacyBrand) { 'T3-Code-AS-Custom-0.1.1-202610171539-x64.exe' } else { 'AS-Code-0.1.1-202610171539-x64.exe' }
     $TitleBrand = if ($LegacyBrand) { 'T3 Code AS Custom' } else { 'AS Code (unofficial fork)' }
     if ($Mock.Release.tagName -cne 'as-custom-v0.1.1-202610171539' -or
@@ -165,8 +181,14 @@ try {
         throw "Unexpected release branding for $ProductName"
     }
 
-    $State = Get-Content $Run -Raw | ConvertFrom-Json -AsHashtable
-    $State.Timestamp = '2026-10-17T15:39:00.0000000+05:30'
+    # Recreate a minimal uncleaned fixture to exercise published-asset checksum mismatch rejection.
+    New-Item -ItemType Directory -Force -Path $Out, $Scratch | Out-Null
+    git -C $Repo worktree add $Work custom_builds/2026_10_17_15_39 | Out-Null
+    Set-Content (Join-Path $Out 'T3-Code-0.1.1-x64.exe') 'fake installer'
+    Set-Content $Archive 'fake verified archive'
+    Save-BuildCheckpoint -Scratch $Scratch -Name installer -Key $State.BuildKey -Files @($Archive, (Join-Path $Out 'T3-Code-0.1.1-x64.exe'))
+    $State.FindingsFile = $Findings
+    $State.NotesFile = $Notes
     $State.ReleaseUrl = ''
     $State | ConvertTo-Json | Set-Content $Run
     $Mock.Bytes[$InstallerName][0] = $Mock.Bytes[$InstallerName][0] -bxor 1
@@ -176,7 +198,7 @@ try {
         $MismatchBlocked = $true
     }
     if (!$MismatchBlocked -or $Mock.Uploads -ne 2 -or $Mock.Edits -ne 1) { throw 'Published asset mismatch was not blocked safely' }
-    Write-Host "PASS ($ProductName): release branding, interruption recovery, idempotent completion, and checksum mismatch rejection"
+    Write-Host "PASS ($ProductName): release branding, interruption recovery, post-publish cleanup with cache retention, and checksum mismatch rejection"
 } finally {
     Remove-Item -LiteralPath $Root -Recurse -Force
 }

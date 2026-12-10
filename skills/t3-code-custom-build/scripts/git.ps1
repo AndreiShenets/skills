@@ -84,6 +84,61 @@ function Merge-VerifiedRef {
     Complete-PendingMerge -Scratch $Scratch
 }
 
+function Get-NormalizedGitPath {
+    param([Parameter(Mandatory)][string]$Path)
+    [IO.Path]::GetFullPath($Path).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+}
+
+function Test-PathUnderDirectory {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Parent)
+    $Comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $FullPath = Get-NormalizedGitPath $Path
+    $FullParent = Get-NormalizedGitPath $Parent
+    $FullPath.StartsWith("$FullParent$([IO.Path]::DirectorySeparatorChar)", $Comparison)
+}
+
+function Get-ScratchWorktreeRegistryPath {
+    param([Parameter(Mandatory)][string]$Scratch)
+    Join-Path $Scratch 'scratch-worktrees.txt'
+}
+
+function Get-RegisteredScratchWorktrees {
+    param([Parameter(Mandatory)][string]$Scratch)
+    $Registry = Get-ScratchWorktreeRegistryPath $Scratch
+    if (!(Test-Path -LiteralPath $Registry -PathType Leaf)) { return @() }
+    @(Get-Content -LiteralPath $Registry | Where-Object { $_.Trim() } | ForEach-Object { Get-NormalizedGitPath $_.Trim() })
+}
+
+function Register-ScratchWorktree {
+    param([Parameter(Mandatory)][string]$Scratch, [Parameter(Mandatory)][string]$Path)
+    $Comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $Normalized = Get-NormalizedGitPath $Path
+    $Existing = @(Get-RegisteredScratchWorktrees $Scratch)
+    if (!@($Existing | Where-Object { $_.Equals($Normalized, $Comparison) }).Count) {
+        $Existing += $Normalized
+        $Existing | Set-Content -LiteralPath (Get-ScratchWorktreeRegistryPath $Scratch) -Encoding utf8NoBOM
+    }
+}
+
+function Unregister-ScratchWorktree {
+    param([Parameter(Mandatory)][string]$Scratch, [Parameter(Mandatory)][string]$Path)
+    $Registry = Get-ScratchWorktreeRegistryPath $Scratch
+    if (!(Test-Path -LiteralPath $Registry -PathType Leaf)) { return }
+    $Comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $Normalized = Get-NormalizedGitPath $Path
+    $Remaining = @(Get-RegisteredScratchWorktrees $Scratch | Where-Object { !$_.Equals($Normalized, $Comparison) })
+    if ($Remaining.Count) { $Remaining | Set-Content -LiteralPath $Registry -Encoding utf8NoBOM }
+    else { Remove-Item -LiteralPath $Registry -Force }
+}
+
+function Test-RegisteredScratchWorktree {
+    param([Parameter(Mandatory)][string]$Scratch, [Parameter(Mandatory)][string]$Path)
+    if (!(Test-PathUnderDirectory -Path $Path -Parent $Scratch)) { return $false }
+    $Comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $Normalized = Get-NormalizedGitPath $Path
+    [bool]@((Get-RegisteredScratchWorktrees $Scratch) | Where-Object { $_.Equals($Normalized, $Comparison) }).Count
+}
+
 function Merge-TrackedBranch {
     param(
         [Parameter(Mandatory)][string]$Repo,
@@ -98,6 +153,7 @@ function Merge-TrackedBranch {
         if ($Line.StartsWith('worktree ')) { $Candidate = $Line.Substring(9) }
         if ($Line -ceq "branch refs/heads/$Branch") { $Path = $Candidate; break }
     }
+    $IsScratchWorktree = [bool]($Path -and (Test-RegisteredScratchWorktree -Scratch $Scratch -Path $Path))
     if ($Path) { Assert-Clean $Path }
     $Local = @(git -C $Repo for-each-ref '--format=%(refname)' "refs/heads/$Branch")
     if ($Local -ccontains "refs/heads/$Branch" -and (Test-Ancestor $Repo $MergeRef $Branch)) {
@@ -107,12 +163,17 @@ function Merge-TrackedBranch {
                 throw "Local $Branch is ahead of $MergeRef; reconcile before pushing"
             }
             git -C $Repo push --set-upstream origin $Branch | Out-Host
+            if ($IsScratchWorktree) {
+                git -C $Repo worktree remove $Path
+                Unregister-ScratchWorktree -Scratch $Scratch -Path $Path
+            }
             return
         }
     }
     $Created = !$Path
     if ($Created) {
         $Path = Join-Path $Scratch ([guid]::NewGuid().ToString('N'))
+        Register-ScratchWorktree -Scratch $Scratch -Path $Path
         $Local = git -C $Repo for-each-ref '--format=%(refname)' "refs/heads/$Branch"
         if ($Local -ccontains "refs/heads/$Branch") {
             git -C $Repo worktree add $Path $Branch
@@ -140,5 +201,8 @@ function Merge-TrackedBranch {
     git -C $Path merge-base --is-ancestor $MergeRef HEAD
     Assert-Clean $Path
     git -C $Path push --set-upstream origin $Branch
-    if ($Created) { git -C $Repo worktree remove $Path }
+    if ($Created -or $IsScratchWorktree) {
+        git -C $Repo worktree remove $Path
+        Unregister-ScratchWorktree -Scratch $Scratch -Path $Path
+    }
 }

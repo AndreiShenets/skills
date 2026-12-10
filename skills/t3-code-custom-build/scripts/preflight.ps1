@@ -14,7 +14,9 @@ function Invoke-CustomBuildPreflight {
     $Files = @($ChangedPaths | Where-Object { Test-Path -LiteralPath (Join-Path $Worktree $_) -PathType Leaf })
     $CodeFiles = @($Files | Where-Object { $_ -match '\.[cm]?[jt]sx?$' })
     $FormatFiles = @($Files | Where-Object { $_ -match '\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|md|css|html)$' })
-    $Tests = @($CodeFiles | ForEach-Object {
+    # Mobile apps are not built or packaged by the Windows desktop/WSL custom build.
+    $WindowsCodeFiles = @($CodeFiles | Where-Object { $_ -notmatch '^apps/mobile(?:-nitro)?/' })
+    $Tests = @($WindowsCodeFiles | ForEach-Object {
         if ($_ -match '\.(?:test|spec)\.[cm]?[jt]sx?$') { $_ }
         else {
             $Stem = $_ -replace '\.[cm]?[jt]sx?$', ''
@@ -31,6 +33,8 @@ function Invoke-CustomBuildPreflight {
     $Packages = @($ChangedPaths | ForEach-Object {
         if ($_ -match '^((?:apps|packages)/[^/]+)/') { $Matches[1] }
     } | Sort-Object -Unique | Where-Object {
+        $_ -notin @('apps/mobile', 'apps/mobile-nitro')
+    } | Where-Object {
         $Manifest = Join-Path $Worktree "$_/package.json"
         $ViteConfig = Join-Path $Worktree "$_/vite.config.ts"
         (Test-Path -LiteralPath $Manifest) -and (
@@ -88,11 +92,15 @@ function Invoke-CustomBuildPreflight {
                 Invoke-PreflightCommand 'Preflight lint' $Batch.Arguments
             }
         }
-        foreach ($Package in $Packages) {
-            Invoke-PreflightCommand "Preflight typecheck $Package" @('run', '--filter', "./$Package", 'typecheck')
-        }
+        $TypecheckTargets = @($Packages)
         if (@($Files | Where-Object { $_ -like 'scripts/*' }).Count -and (Test-Path 'scripts/tsconfig.json')) {
-            Invoke-PreflightCommand 'Preflight typecheck scripts' @('run', '--filter', './scripts', 'typecheck')
+            $TypecheckTargets += 'scripts'
+        }
+        if ($TypecheckTargets.Count) {
+            $TypecheckArgs = @('run', '--concurrency-limit', '4')
+            foreach ($Target in $TypecheckTargets) { $TypecheckArgs += @('--filter', "./$Target") }
+            $TypecheckArgs += 'typecheck'
+            Invoke-PreflightCommand "Preflight typecheck ($($TypecheckTargets -join ', '))" $TypecheckArgs
         }
         if ($Tests.Count) {
             # Electron's lazy first import can race when test workers install it concurrently.

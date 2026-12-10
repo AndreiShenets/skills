@@ -56,6 +56,7 @@ if (!$Run) {
 Write-Host "Run: $Run"
 try { $RunLock = [IO.File]::Open("$Run.lock", 'OpenOrCreate', 'ReadWrite', 'None') }
 catch { throw "Run is already active or cannot be locked: $Run" }
+$CleanupContext = @{ RemoveScratchAfterUnlock = $false; MainCheckout = '' }
 try {
     $RunJson = Get-Content -LiteralPath $Run -Raw
     $State = $RunJson | ConvertFrom-Json -AsHashtable
@@ -257,11 +258,16 @@ try {
     }
     Publish {
         if (!$State.Built) { throw 'Complete Build first' }
+        $CleanupGitSource = if ($State.Repo -and (Test-Path -LiteralPath $State.Repo)) { $State.Repo }
+            elseif ($State.Work -and (Test-Path -LiteralPath $State.Work)) { $State.Work }
+            else { '' }
+        if ($CleanupGitSource) { $CleanupContext.MainCheckout = Get-MainCheckoutDirectory -Worktree $CleanupGitSource }
         if ($State.ReleaseUrl) {
             if ($State.CleanupPending -ne $false) {
-                try { Remove-PublishedBuildResources -State $State -SaveState { Save-Run } }
+                try { Remove-PublishedBuildResources -State $State -SaveState { Save-Run } -RemoveRunRecord }
                 catch { $State.CleanupPending = $true; Save-Run; Write-Warning "Release is published; cleanup pending: $_" }
             }
+            if ($State.CleanupPending -eq $false) { $CleanupContext.RemoveScratchAfterUnlock = $true }
             Write-Host $State.ReleaseUrl
             break
         }
@@ -285,9 +291,16 @@ try {
         $State.ReleaseUrl = Publish-CustomRelease -State $State -NotesFile $NotesFile
         $State.CleanupPending = $true
         Save-Run
-        try { Remove-PublishedBuildResources -State $State -SaveState { Save-Run } }
+        try { Remove-PublishedBuildResources -State $State -SaveState { Save-Run } -RemoveRunRecord }
         catch { Write-Warning "Release is published; cleanup pending: $_" }
+        if ($State.CleanupPending -eq $false) { $CleanupContext.RemoveScratchAfterUnlock = $true }
         Write-Host $State.ReleaseUrl
     }
     } }
-} finally { $RunLock.Dispose() }
+} finally {
+    $RunLock.Dispose()
+    if ($CleanupContext.RemoveScratchAfterUnlock -and $State -and $State.Scratch) {
+        try { Remove-PublishedScratchDirectory -Scratch $State.Scratch -Cache $State.Cache -MainCheckout $CleanupContext.MainCheckout }
+        catch { Write-Warning "Release is published; could not remove scratch directory $($State.Scratch): $_" }
+    }
+}

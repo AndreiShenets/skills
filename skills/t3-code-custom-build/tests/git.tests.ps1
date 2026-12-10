@@ -148,6 +148,29 @@ try {
         throw 'Conflicted branch was pushed'
     }
 
+    # A disposable scratch merge worktree created for a conflicting branch must be removed after conflict recovery.
+    $ConflictScratch = Join-Path $Root 'conflict-scratch'
+    New-Item -ItemType Directory -Path $ConflictScratch | Out-Null
+    $ScratchBranchWork = Join-Path $Root 'scratch-branch-setup'
+    git -C $Repo worktree add -b customizations/scratch-conflict $ScratchBranchWork $Main | Out-Null
+    Set-Content (Join-Path $ScratchBranchWork 'base.txt') 'scratch custom change'
+    git -C $ScratchBranchWork commit -am scratch-custom-change | Out-Null
+    git -C $ScratchBranchWork push origin customizations/scratch-conflict | Out-Null
+    git -C $Repo worktree remove $ScratchBranchWork | Out-Null
+    $ScratchConflicted = $false
+    try {
+        Merge-TrackedBranch -Repo $Repo -Branch customizations/scratch-conflict -MergeRef $NewMain -Scratch $ConflictScratch
+    } catch { $ScratchConflicted = $true }
+    if (!$ScratchConflicted) { throw 'Scratch-worktree conflict did not stop' }
+    $PendingScratch = Get-Content (Join-Path $ConflictScratch 'pending-merge.json') -Raw | ConvertFrom-Json
+    if (!(Test-PathUnderDirectory -Path $PendingScratch.Path -Parent $ConflictScratch)) { throw 'Scratch merge worktree was not created under scratch' }
+    Set-Content (Join-Path $PendingScratch.Path 'base.txt') 'resolved scratch change'
+    git -C $PendingScratch.Path add base.txt
+    Complete-PendingMerge -Scratch $ConflictScratch
+    Merge-TrackedBranch -Repo $Repo -Branch customizations/scratch-conflict -MergeRef $NewMain -Scratch $ConflictScratch
+    if (Test-Path -LiteralPath $PendingScratch.Path) { throw 'Recovered scratch merge worktree was leaked' }
+    if (Test-Path -LiteralPath (Join-Path $ConflictScratch 'scratch-worktrees.txt')) { throw 'Scratch worktree registry was not cleaned up' }
+
     Commit-File $Repo 'local-main-only.txt'
     $AheadBlocked = $false
     try {
