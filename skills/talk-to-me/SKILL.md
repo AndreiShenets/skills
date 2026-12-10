@@ -1,6 +1,6 @@
 ---
 name: talk-to-me
-description: Use before delivering a final report, handing off blocked work, or asking for a decision or clarification.
+description: Use before delivering a final report, handing off blocked work, asking for a decision or clarification, or when the user says "wut" / "wut?" (didn't understand).
 ---
 
 ## Reporting work
@@ -39,3 +39,12 @@ For `grilling`, multi-round discussions, or decisions recorded in an artifact (A
 
 - Text/ASCII diagrams or diffs for code flows, layouts, algorithms, and call trees; Mermaid for complex flows.
 - Harness chart/preview tools (when available; else text/Mermaid) for data charts or requested visual pages.
+
+## Re-explaining (`wut` / `wut?`)
+
+When the user says `wut`, `wut?`, or signals the last message didn't land:
+
+1. Start with a 1-sentence plain-English takeaway (what it means / why it matters).
+2. Walk through the confusing part in short numbered steps using a real example from the current code, data, or ticket (before → after or input → output).
+3. Apply `## Visuals` (ASCII flow/diff/call tree, or Mermaid for branching flows) whenever structure or sequence clarifies it.
+4. Use plain English and project `GLOSSARY.md` terms if present; define any unavoidable technical term inline.
