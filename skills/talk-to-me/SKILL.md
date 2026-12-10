@@ -1,27 +1,41 @@
 ---
 name: talk-to-me
-description: Use before reporting progress or results, asking for clarification, or requesting a decision or confirmation.
+description: Use before delivering a final report, handing off blocked work, or asking for a decision or clarification.
 ---
-
-## General
-
-- Keep every reply brief: pick the smallest view that makes the key point clear.
-- Use text visualizations for control flows, file layouts, pseudocode algorithms, and call trees; use Mermaid for complex cases.
-- Use text diff diagrams alone or alongside visualizations when useful.
 
 ## Reporting work
 
-Start every report with these four items in order (skip any that do not apply):
+Use for final reports and blocked handoffs only (skip for mid-task updates, quick Q&A, and child-agent handbacks where harness format takes precedence). Order (skip inapplicable):
 
-1. What needs my attention or input — keep it short. Prepend required input with `⚠️`, questions with `❓`, or `⚠️❓` when an answer is required (replacing the question's leading `❓`). If asking questions, follow **Asking questions** below.
-2. Goal achieved: `✅` (yes) or `❌` (no).
-3. Short summary of how you got there, prepended with `ℹ️`.
-4. Anything that went wrong and why, prepended with `⚠️`.
+1. `✅` / `🟡` (partial) / `❌` (no / blocked before progress) — verdict first, brief explanation after if needed.
+2. `👉` Attention or action needed (non-questions: manual steps, sign-ins, blockers).
+3. `ℹ️` Brief summary of how you got there.
+4. `⚠️` Errors or issues and why.
+5. `❓` Questions — at the **end** of the reply (`👉❓` if blocking).
 
 ## Asking questions
 
-Load the `grilling` skill and use its question format and decision mechanics, with these bounds:
+- **Scope:** For routine questions, ask only what blocks the task and resume once answered.
+- **Channel:** Chat text by default. Use a UI question tool only when the harness requires it, or for picking among options already explained in chat.
+- **Format:** Place questions at the **end** of the reply. Word so "yes" accepts your recommendation; ask only questions with settled prerequisites. `👉❓` replaces `❓` when blocking; omit `➡️` and yes-wording when no grounded recommendation exists:
 
-- **Scope:** For routine blocking questions, ask only what blocks the current task and resume once answered; ask a direct question when no grounded recommendation exists. Reserve the full design tree and final shared-understanding confirmation for genuinely open-ended or underspecified discussions.
-- **Ledger:** Keep a decision ledger for multi-round discussions and decisions that feed an artifact (spec, ADR, ticket, PR). Handle other single-turn confirmations in chat without starting a grilling ledger.
-- **Placement:** Work reports always start with attention or questions (even when proposing next steps). Only a standalone proposal or discussion may lead with brief essential context before the questions.
+```
+❓ **Q1** - **<title>**: <question body and choices if relevant>
+
+➡️ <recommended answer>
+```
+
+- **Open-ended design:** Load `grilling` for explicit grill requests or genuinely open-ended discussions. Keep the no-recommendation exception above and override its subagent rule: look up facts yourself first; use a subagent only for broad exploration when allowed (never for quick lookups or when already a subagent).
+
+## Decision ledger
+
+For `grilling`, multi-round discussions, or decisions recorded in an artifact (ADR, spec, ticket, PR rationale); skip for routine confirmations.
+
+- Path: `<temp-dir>/<ticket-or-topic>-ledger.md`. Update after each round with each numbered question and the user's quoted answer; continue Q-numbering across rounds.
+- Only answers to numbered questions enter the ledger; remarks, summaries, announced intentions, and silence do not. Raise every point worth deciding as a numbered question.
+- Artifacts built from the discussion state only ledger entries as decisions or rejected options. Put undecided points under **Not decided**, or ask first.
+
+## Visuals
+
+- Text/ASCII diagrams or diffs for code flows, layouts, algorithms, and call trees; Mermaid for complex flows.
+- Harness chart/preview tools (when available; else text/Mermaid) for data charts or requested visual pages.
