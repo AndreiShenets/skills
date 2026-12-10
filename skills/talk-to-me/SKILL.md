@@ -31,7 +31,7 @@ Use for final reports and blocked handoffs only (skip for mid-task updates, quic
 
 For `grilling`, multi-round discussions, or decisions recorded in an artifact (ADR, spec, ticket, PR rationale); skip for routine confirmations.
 
-- Path: `<temp-dir>/<ticket-or-topic>-ledger.md` (harness preferred temp dir or OS temp). Update after each round with each numbered question and the user's quoted answer; continue Q-numbering across rounds.
+- Path: `<temp-dir>/<ticket-or-topic>-ledger.md`. Update after each round with each numbered question and the user's quoted answer; continue Q-numbering across rounds.
 - Only answers to numbered questions enter the ledger; remarks, summaries, announced intentions, and silence do not. Raise every point worth deciding as a numbered question.
 - Artifacts built from the discussion state only ledger entries as decisions or rejected options. Put undecided points under **Not decided**, or ask first.
 
