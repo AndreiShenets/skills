@@ -42,8 +42,6 @@ For `grilling`, multi-round discussions, or decisions recorded in an artifact (A
 
 ## Re-explaining (`wut` / `wut?`)
 
-When the user says `wut`, `wut?`, or signals the last message didn't land:
-
 1. Lead with a 1-sentence takeaway.
 2. Walk through it step-by-step using a real example from the current code, data, or ticket (before → after or input → output).
 3. Apply `## Visuals` if applicable.
