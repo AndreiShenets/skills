@@ -29,6 +29,10 @@ All **NEW APIs** MUST follow this REST API Design specification. This applies to
 
 All **old APIs** are RECOMMENDED to adjust to comply with this REST API Design specification for a unified design.
 
+All APIs SHOULD have their OpenAPI specifications published to a central API portal or catalog where available.
+
+Common approaches, parameters, schemas, and error definitions SHOULD be shared and reused across API specifications.
+
 # API Design
 
 ## URIs
@@ -215,7 +219,7 @@ Extension properties can have any key and value format, however, there are certa
 | Key | Description | Format | Sample |
 | --- | --- | --- | --- |
 | traceId | Unique identifier of the sequential trace. | `"traceId": {w3c trace-id string}` | `"traceId": "00-967cff2fbeac4e2f701978b87fe3dedf-115c151ebebf6efc-00"` |
-| invalidParams | Parameters in the request that were incorrect. | `"invalidParams": [{ "name": "PROPERTY_KEY", "reason": "ERROR_REASON" }]` | `"invalidParams": [{ "name": "qualificationProcessId", "reason": "The qualificationProcessId field is required." }]` |
+| invalidParams | Parameters in the request that were incorrect. | `"invalidParams": [{ "name": "PROPERTY_KEY", "reason": "ERROR_REASON" }]` | `"invalidParams": [{ "name": "email", "reason": "The email field is required." }]` |
 
 ```json
 {
@@ -352,14 +356,14 @@ Example for a resource:
 
 ### Complex cases
 
-**Internal endpoints for complex grid/table search (Kendo Grid-compatible)**
+**Internal endpoints for complex grid/table search**
 
-In case of complex filtering and sorting conditions that do not fit into the query string, a `/search` action MAY be introduced.
+In case of complex and/or not fitting into the query string filtering and sorting conditions, a `/search` action MAY be introduced.
 POST `/search` endpoint MUST be used in this case:
 
 > POST `/companies/search`
 
-POST `/search` endpoint MUST receive a JSON object payload compatible with the Kendo Grid request contract.
+When consumed by Kendo Grid (or similar data-grid components adopting this schema), POST `/search` MUST receive a JSON object payload compatible with the Kendo Grid request contract.
 
 The request contract MUST use the following top-level properties:
 
@@ -513,8 +517,8 @@ The clients MUST expect that the API is not accessible after the timestamp.
 
 **Example**
 
-> Deprecation: @1688169599  
-> Sunset: Sun, 30 Jun 2024 23:59:59 UTC  
+> Deprecation: @1719791999  
+> Sunset: Sun, 30 Jun 2024 23:59:59 GMT  
 
 Deprecation timestamp MUST be in the future.
 
