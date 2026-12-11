@@ -117,6 +117,18 @@ function Invoke-CustomBuildPreflight {
         if (@($Files | Where-Object { $_ -like 'scripts/*' }).Count -and (Test-Path 'scripts/tsconfig.json')) {
             $TypecheckTargets += 'scripts'
         }
+        # Checkouts whose root lint is type-aware dropped package typecheck scripts; lint whole changed packages so callers are checked too.
+        if ($EffectTsgo -and (Get-Content -LiteralPath $ViteConfig -Raw) -match '\btypeCheck\s*:\s*true') {
+            $TypeAwareTargets = @($ChangedPaths | ForEach-Object {
+                if ($_ -match '^((?:apps|packages)/[^/]+)/') { $Matches[1] } elseif ($_ -like 'scripts/*') { 'scripts' }
+            } | Sort-Object -Unique | Where-Object {
+                $_ -notin @('apps/mobile', 'apps/mobile-nitro') -and (Test-Path -LiteralPath (Join-Path $Worktree $_) -PathType Container)
+            })
+            if ($TypeAwareTargets.Count) {
+                Invoke-PreflightCommand "Preflight type-aware lint ($($TypeAwareTargets -join ', '))" (@('lint', '--no-error-on-unmatched-pattern') + $TypeAwareTargets) -EffectLint
+            }
+            $TypecheckTargets = @($Packages)
+        }
         if ($TypecheckTargets.Count) {
             $TypecheckArgs = @('run', '--concurrency-limit', '4')
             foreach ($Target in $TypecheckTargets) { $TypecheckArgs += @('--filter', "./$Target") }
