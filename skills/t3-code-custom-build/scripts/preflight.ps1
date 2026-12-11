@@ -119,9 +119,30 @@ function Invoke-CustomBuildPreflight {
         }
         # Checkouts whose root lint is type-aware dropped package typecheck scripts; lint whole changed packages so callers are checked too.
         if ($EffectTsgo -and (Get-Content -LiteralPath $ViteConfig -Raw) -match '\btypeCheck\s*:\s*true') {
-            $TypeAwareTargets = @($ChangedPaths | ForEach-Object {
-                if ($_ -match '^((?:apps|packages)/[^/]+)/') { $Matches[1] } elseif ($_ -like 'scripts/*') { 'scripts' }
-            } | Sort-Object -Unique | Where-Object {
+            # Include workspace packages that depend on a changed package, transitively, so unchanged callers are type-checked.
+            $Workspace = @{}
+            foreach ($Manifest in @(Get-ChildItem -Path (Join-Path $Worktree 'apps'), (Join-Path $Worktree 'packages') -Filter package.json -Depth 1 -File -ErrorAction SilentlyContinue)) {
+                $Dir = [IO.Path]::GetRelativePath($Worktree, $Manifest.DirectoryName) -replace '\\', '/'
+                if ($Dir -notmatch '^(?:apps|packages)/[^/]+$') { continue }
+                $Json = Get-Content -LiteralPath $Manifest.FullName -Raw | ConvertFrom-Json
+                $Deps = foreach ($Field in @('dependencies', 'devDependencies', 'peerDependencies')) {
+                    if ($Json.$Field) { $Json.$Field.PSObject.Properties.Name }
+                }
+                $Workspace[$Dir] = [pscustomobject]@{ Name = $Json.name; Deps = @($Deps) }
+            }
+            $Affected = [Collections.Generic.HashSet[string]]::new([string[]]@($ChangedPaths | ForEach-Object {
+                if ($_ -match '^((?:apps|packages)/[^/]+)/') { $Matches[1] }
+            } | Where-Object { $Workspace.ContainsKey($_) }))
+            do {
+                $Added = $false
+                $AffectedNames = @($Affected | ForEach-Object { $Workspace[$_].Name })
+                foreach ($Dir in $Workspace.Keys) {
+                    if (!$Affected.Contains($Dir) -and @($Workspace[$Dir].Deps | Where-Object { $_ -in $AffectedNames }).Count) {
+                        $Added = $Affected.Add($Dir) -or $Added
+                    }
+                }
+            } while ($Added)
+            $TypeAwareTargets = @(@($Affected) + @($ChangedPaths | Where-Object { $_ -like 'scripts/*' } | ForEach-Object { 'scripts' }) | Sort-Object -Unique | Where-Object {
                 $_ -notin @('apps/mobile', 'apps/mobile-nitro') -and (Test-Path -LiteralPath (Join-Path $Worktree $_) -PathType Container)
             })
             if ($TypeAwareTargets.Count) {
