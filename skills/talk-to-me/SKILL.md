@@ -13,6 +13,8 @@ Use for final reports and blocked handoffs only (skip for mid-task updates, quic
 4. `⚠️` Errors or issues and why.
 5. `❓` Questions — at the **end** of the reply (`👉❓` if blocking).
 
+When reporting git status, highlight **pushed** and `worktree clean` in bold or backticks.
+
 ## Asking questions
 
 - **Scope:** For routine questions, ask only what blocks the task and resume once answered.
