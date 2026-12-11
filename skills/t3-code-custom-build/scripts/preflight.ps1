@@ -43,12 +43,33 @@ function Invoke-CustomBuildPreflight {
         )
     })
 
+    # Effect lint rules load only through the checkout's own @effect/tsgo Oxlint build; a global copy can be incompatible.
+    $ViteConfig = Join-Path $Worktree 'vite.config.ts'
+    $EffectTsgo = $null
+    if ((Test-Path -LiteralPath $ViteConfig) -and (Get-Content -LiteralPath $ViteConfig -Raw) -match '"effecttsgo/') {
+        $TsgoManifest = Join-Path $Worktree 'node_modules/@effect/tsgo/package.json'
+        if (!(Test-Path -LiteralPath $TsgoManifest)) { throw "Lint config uses effecttsgo rules but @effect/tsgo is not installed: $TsgoManifest" }
+        $TsgoPackage = Get-Content -LiteralPath $TsgoManifest -Raw | ConvertFrom-Json
+        $TsgoBin = if ($TsgoPackage.bin -is [string]) { $TsgoPackage.bin } else { $TsgoPackage.bin.'effect-tsgo' }
+        $EffectTsgo = Join-Path (Split-Path $TsgoManifest) $TsgoBin
+        if (!(Test-Path -LiteralPath $EffectTsgo -PathType Leaf)) { throw "Missing effect-tsgo entry point: $EffectTsgo" }
+    }
+
     function Invoke-PreflightCommand {
-        param([string]$Label, [string[]]$Arguments)
+        param([string]$Label, [string[]]$Arguments, [switch]$EffectLint)
         Invoke-BuildStep -Label $Label -Action {
-            "vp $($Arguments -join ' ')" | Tee-Object -FilePath $LogPath -Append | Write-Host
+            $Prefix = if ($EffectLint -and $EffectTsgo) { 'effect-tsgo vp' } else { 'vp' }
+            "$Prefix $($Arguments -join ' ')" | Tee-Object -FilePath $LogPath -Append | Write-Host
             $PSNativeCommandUseErrorActionPreference = $false
-            Invoke-WorktreeVp -Worktree $Worktree -Arguments $Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append | Out-Host
+            if ($EffectLint -and $EffectTsgo) {
+                $PreviousPath = $env:PATH
+                $env:PATH = (Join-Path $Worktree 'node_modules/.bin') + [IO.Path]::PathSeparator + $PreviousPath
+                try {
+                    & node $EffectTsgo vp @Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append | Out-Host
+                } finally { $env:PATH = $PreviousPath }
+            } else {
+                Invoke-WorktreeVp -Worktree $Worktree -Arguments $Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append | Out-Host
+            }
             if ($LASTEXITCODE -ne 0) {
                 "FAIL: $Label (exit $LASTEXITCODE)" | Tee-Object -FilePath $LogPath -Append | Write-Host
                 throw "$Label failed (exit $LASTEXITCODE); see $LogPath"
@@ -89,12 +110,45 @@ function Invoke-CustomBuildPreflight {
         }
         if ($CodeFiles.Count) {
             foreach ($Batch in (Split-BuildFileArguments -Prefix @('lint', '--report-unused-disable-directives') -Files $CodeFiles)) {
-                Invoke-PreflightCommand 'Preflight lint' $Batch.Arguments
+                Invoke-PreflightCommand 'Preflight lint' $Batch.Arguments -EffectLint
             }
         }
         $TypecheckTargets = @($Packages)
         if (@($Files | Where-Object { $_ -like 'scripts/*' }).Count -and (Test-Path 'scripts/tsconfig.json')) {
             $TypecheckTargets += 'scripts'
+        }
+        # Checkouts whose root lint is type-aware dropped package typecheck scripts; lint whole changed packages so callers are checked too.
+        if ($EffectTsgo -and (Get-Content -LiteralPath $ViteConfig -Raw) -match '\btypeCheck\s*:\s*true') {
+            # Include workspace packages that depend on a changed package, transitively, so unchanged callers are type-checked.
+            $Workspace = @{}
+            foreach ($Manifest in @(Get-ChildItem -Path (Join-Path $Worktree 'apps'), (Join-Path $Worktree 'packages') -Filter package.json -Depth 1 -File -ErrorAction SilentlyContinue)) {
+                $Dir = [IO.Path]::GetRelativePath($Worktree, $Manifest.DirectoryName) -replace '\\', '/'
+                if ($Dir -notmatch '^(?:apps|packages)/[^/]+$') { continue }
+                $Json = Get-Content -LiteralPath $Manifest.FullName -Raw | ConvertFrom-Json
+                $Deps = foreach ($Field in @('dependencies', 'devDependencies', 'peerDependencies')) {
+                    if ($Json.$Field) { $Json.$Field.PSObject.Properties.Name }
+                }
+                $Workspace[$Dir] = [pscustomobject]@{ Name = $Json.name; Deps = @($Deps) }
+            }
+            $Affected = [Collections.Generic.HashSet[string]]::new([string[]]@($ChangedPaths | ForEach-Object {
+                if ($_ -match '^((?:apps|packages)/[^/]+)/') { $Matches[1] }
+            } | Where-Object { $Workspace.ContainsKey($_) }))
+            do {
+                $Added = $false
+                $AffectedNames = @($Affected | ForEach-Object { $Workspace[$_].Name })
+                foreach ($Dir in $Workspace.Keys) {
+                    if (!$Affected.Contains($Dir) -and @($Workspace[$Dir].Deps | Where-Object { $_ -in $AffectedNames }).Count) {
+                        $Added = $Affected.Add($Dir) -or $Added
+                    }
+                }
+            } while ($Added)
+            $TypeAwareTargets = @(@($Affected) + @($ChangedPaths | Where-Object { $_ -like 'scripts/*' } | ForEach-Object { 'scripts' }) | Sort-Object -Unique | Where-Object {
+                $_ -notin @('apps/mobile', 'apps/mobile-nitro') -and (Test-Path -LiteralPath (Join-Path $Worktree $_) -PathType Container)
+            })
+            if ($TypeAwareTargets.Count) {
+                Invoke-PreflightCommand "Preflight type-aware lint ($($TypeAwareTargets -join ', '))" (@('lint', '--no-error-on-unmatched-pattern') + $TypeAwareTargets) -EffectLint
+            }
+            $TypecheckTargets = @($Packages)
         }
         if ($TypecheckTargets.Count) {
             $TypecheckArgs = @('run', '--concurrency-limit', '4')
